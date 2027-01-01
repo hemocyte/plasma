@@ -197,12 +197,14 @@ test "an archive without a program that works" {
         assert refusal_of(packed("crab-0.2.0-linux-x64/other", NEW)?)? == broken
         let whole = packed("crab-0.2.0-linux-x64/crab", NEW)?
         assert refusal_of(whole.view_of()[..whole.len() - 9])? == broken
-        let lost = "crab: The new version doesn't start on this system. Nothing has changed.\n"
+        let lost = "crab: The new version doesn't work on this system. Nothing has changed.\n"
         assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/no/such/program\n")?)? == lost
         assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nkill -ILL $$$$\n")?)? == lost
-        // The shell and the loader of the system end with these if they can't start something.
-        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nexit 126\n")?)? == lost
-        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nexit 127\n")?)? == lost
+        // A Blood program that crashes ends with 101. The shell and the loader of the system end with 126 or 127 if
+        // they can't start something.
+        for status in ["1", "101", "126", "127"] {
+            assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nexit $status\n")?)? == lost
+        }
     }
 }
 
@@ -282,8 +284,9 @@ test "a script that doesn't work" {
     provide { std.sys.Host } {
         let said = refusal_to_install(NEW, "#!/bin/sh\necho 'no space' >&2\nexit 1\n")?
         assert said == "crab: Couldn't install Crab 0.2.0.\nno space\n"
-        let lost = "crab: The new version doesn't start on this system. Nothing has changed.\n"
+        let lost = "crab: The new version doesn't work on this system. Nothing has changed.\n"
         assert refusal_to_install("#!/no/such/program\n", INSTALLER)? == lost
+        assert refusal_to_install("#!/bin/sh\nexit 1\n", INSTALLER)? == lost
         let unknown = "crab: Couldn't start the script that installs Crab. Nothing has changed.\n"
         assert refusal_to_install(NEW, "#!/no/such/program\n")? == unknown
     }

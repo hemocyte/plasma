@@ -63,14 +63,14 @@ The script and the program have to be executable in the archive.
 ## What a program needs
 
 - The capabilities `.Fs` and `.Process`. It starts `curl` and `uname`, and the new program once with
-  `--version`, to see that it runs on this system. With an `installer` it also starts `tar` and that script.
+  `--version`, to see that it works on this system. With an `installer` it also starts `tar` and that script.
 - Releases on GitHub with tags such as `v0.2.0`, an archive for each platform such as
   `limulus-0.2.0-linux-x64.tar.gz`, and their checksums in `SHA256SUMS`. The platforms are `linux-x64`,
   `linux-arm64`, `macos-arm64` and `macos-x64`.
 - The program in a folder with the name of the archive, such as `limulus-0.2.0-linux-x64/limulus`.
-- A program that ends within 10 seconds when it's started with `--version`. If it takes longer, is stopped by a
-  signal, or ends with exit status 126 or 127, the old program stays. `update` accepts every other exit status, also
-  the 101 of a Blood program that crashes, so test each release before you publish it.
+- A program that ends within 10 seconds and with exit status 0 when it's started with `--version`. Otherwise the old
+  program stays. With an `installer`, this is before the script runs, so `--version` may not need anything that the
+  script installs. `update` tries nothing else, so test each release before you publish it.
 
 The newest version is the one that GitHub shows as "Latest", so it's never a prerelease. The checksum shows that the
 download is complete and the one from the release. It doesn't show who made the release. For that, GitHub has

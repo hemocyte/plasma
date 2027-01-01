@@ -1,7 +1,7 @@
 /// Puts the new program in the place of the old one.
 namespace update
 
-priv const CANNOT_START: str = "The new version doesn't start on this system. Nothing has changed."
+priv const DOES_NOT_WORK: str = "The new version doesn't work on this system. Nothing has changed."
 
 /// The file of a program, and what it may be replaced with.
 priv struct Installed {
@@ -74,8 +74,8 @@ priv fn Installed.clean_up(installed: Installed) needs { std.sys.Fs } {
 priv fn replace(installed: Installed, program: [u8]) needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     installed.write(program)?
     errdefer installed.clean_up()
-    // If it can't run here, the old one stays.
-    if !starts(installed.draft) { fail Problem { text: CANNOT_START } }
+    // If it doesn't work here, the old one stays.
+    if !works(installed.draft) { fail Problem { text: DOES_NOT_WORK } }
     std.sys.Fs.rename(installed.draft, installed.path) catch { why => fail installed.problem(why) }
 }
 
@@ -93,7 +93,7 @@ priv fn install(installed: Installed, program: Program, release: Release, script
     let fresh = "$folder/${program.command}"
     let missing = (try std.sys.Fs.stat(fresh)) is .Err(_) || (try std.sys.Fs.stat("$folder/$script")) is .Err(_)
     if missing { fail broken(release) }
-    if !starts(fresh) { fail Problem { text: CANNOT_START } }
+    if !works(fresh) { fail Problem { text: DOES_NOT_WORK } }
     // A script that writes more than the limit is killed halfway, so it's high here, and doesn't count the
     // standard output, which nobody reads.
     let command = std.sys.Command { args: [fresh], stdout: .Null, ..std.sys.command("$folder/$script") }
@@ -108,10 +108,10 @@ priv fn install(installed: Installed, program: Program, release: Release, script
     }
 }
 
-/// Whether the system can run it at all. What it thinks of `--version` doesn't matter.
-priv fn starts(program: str) -> bool needs { std.sys.Process } {
+/// Whether `--version` works. Without that, the program most likely couldn't update itself again either.
+priv fn works(program: str) -> bool needs { std.sys.Process } {
     let command = std.sys.Command { args: ["--version"], timeout_ns: 10_000_000_000, ..std.sys.command(program) }
-    status_of(command) is .Code(code) && code != 126 && code != 127
+    status_of(command) == .Code(0)
 }
 
 priv fn runs(program: str, move args: Vec<str>) -> bool needs { std.sys.Process } {
