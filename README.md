@@ -1,58 +1,50 @@
-<!-- template -->
-> **This is the template for new projects of [Hemocyte](https://github.com/hemocyte).** It has a small program in
-> [Blood](https://blood-lang.org), CI on three platforms, releases with checksums and attestations, and the first
-> pages of its documentation.
->
-> 1. Choose "Use this template" on GitHub, and clone the new repository.
-> 2. Run `scripts/rename NAME "What it does"`. It changes the name everywhere and removes this part.
-> 3. Choose the two colors in `docs/site/site.toml`, and replace the logo in `docs/site/mark.svg`.
-> 4. Run `scripts/check`, commit, and push it.
-> 5. Follow ["To add a repository"](https://github.com/hemocyte/.github#settings), which sets up the rules on GitHub,
->    the releases, and the pages on [hemocyte.github.io](https://hemocyte.github.io).
->
-> The new repository starts with the MIT license.
+# Plasma
 
-<!-- /template -->
-# Mytool
+Packages that the programs of [Hemocyte](https://github.com/hemocyte) share, written in
+[Blood](https://blood-lang.org).
 
-What the program does.
+| Package | What it's for |
+| --- | --- |
+| [update](packages/update) | The commands `update` and `update --check` of a program |
 
-**[The documentation](https://hemocyte.github.io/mytool/)** explains how to use it.
+## Use a package
 
-## Install
+Each package has its own version, and a tag such as `update-v0.1.0`. Name it in the `package.blood` of your program,
+next to what it may do:
 
-There are programs for Linux on x86-64 and arm64, and for Macs with Apple silicon and macOS 15 or newer. Set
-`platform` to `linux-x64`, `linux-arm64` or `macos-arm64`:
-
-```sh
-version=0.1.0
-platform=linux-x64
-curl -fLO "https://github.com/hemocyte/mytool/releases/download/v$version/mytool-$version-$platform.tar.gz"
-curl -fLO "https://github.com/hemocyte/mytool/releases/download/v$version/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS   # on a Mac: shasum -a 256 --check --ignore-missing SHA256SUMS
-
-tar -xzf "mytool-$version-$platform.tar.gz"
-mkdir -p ~/.local/bin
-install -m 755 "mytool-$version-$platform/mytool" ~/.local/bin/
+```blood
+caps: [.Fs, .Process, .Stdio]
+deps: [
+    Dep {
+        name: "update"
+        source: .Git { url: "https://github.com/hemocyte/plasma.git", tag: "update-v0.1.0", path: "packages/update" }
+        caps: [.Fs, .Process]
+    }
+]
 ```
 
-[Install](https://hemocyte.github.io/mytool/install/) also explains how to check where a program was built, and how
-to build it yourself.
+Then run `blood pkg lock`. The README of each package has an example.
 
 ## Work on it
 
-You need the version of Blood that [workspace.blood](workspace.blood) names, `clang` and Python 3.11 or newer.
+You need the version of Blood that [workspace.blood](workspace.blood) names, and Python 3.11 or newer.
+`scripts/check` runs every check, except for the one of the shared rules, which only CI has.
 
-| Command | What it does |
-| --- | --- |
-| `scripts/build` | Builds the program into `build/mytool` |
-| `scripts/check` | Runs every check, except for those of the documentation and the shared rules, which only CI has |
-| `scripts/package` | Packs the program for a release, in `dist/` |
+A new package goes into `packages/NAME`, with a README, and gets its own part in [birgus.toml](birgus.toml).
 
-[docs/site](docs/site) has the pages of the documentation. A change to them is on the site after the next release. To
-look at it before, [run the site](https://github.com/hemocyte/hemocyte.github.io#look-at-it) with your copy.
+### Try a change in a project
 
-[docs/releasing.md](docs/releasing.md) explains the releases.
+Blood takes a package from a folder on your computer too, if the change is committed and has a tag there:
+
+1. Clone this repository to another folder, commit the change there, and give it a tag such as `update-v0.0.0`.
+2. In the project, change the `url` to `file:///path/to/that/folder` and the `tag` to yours.
+3. Run `blood pkg lock`, and build the project.
+
+Don't commit that in the project, because the path is only on your computer.
+
+## Releases
+
+[docs/releasing.md](docs/releasing.md) explains them.
 
 All repositories of Hemocyte share the lower part of [AGENTS.md](AGENTS.md) and the skills in `.claude/skills`. They
 come from [hemocyte/.github](https://github.com/hemocyte/.github), so change them there. CI fails if they're changed
@@ -60,6 +52,4 @@ here.
 
 ## License
 
-Mytool is under the [MIT license](LICENSE). The released programs contain parts of Blood, whose licenses are in the
-folder `licenses` of each archive. Those for Linux also contain the
-[GNU C library](https://www.gnu.org/software/libc/), under the LGPL, version 2.1 or newer.
+[MIT](LICENSE)
