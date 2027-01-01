@@ -45,6 +45,8 @@ priv struct Problem { text: str }
 /// What differs from one computer to the next, and in the tests.
 priv struct System {
     curl: str
+    /// Only for a program with an installer.
+    tar: str
     /// The file of the running program.
     path: str
     /// As in the name of an archive, such as `linux-x64`.
@@ -61,7 +63,7 @@ pub fn requested(arguments: [str]) -> Option<Request> {
 /// Does what was asked for. It uses `curl`, and never `sudo`.
 pub fn answer(program: Program, request: Request) -> Answer needs { std.sys.Fs, std.sys.Process } {
     match try std.sys.Process.self_path() {
-        .Ok(path) => answer_on(System { curl: "curl", path, platform: platform() }, program, request)
+        .Ok(path) => answer_on(System { curl: "curl", tar: "tar", path, platform: platform() }, program, request)
         .Err(_) => failed(program, "Couldn't find the file of the running program. Nothing has changed.")
     }
 }
@@ -96,7 +98,7 @@ priv fn attempt(system: System, program: Program, request: Request) -> Answer
     try_writing(installed)?
     let release = released_archive(system, program, newest)?
     match program.installer {
-        .Some(script) => install(installed, program, release, script)?
+        .Some(script) => install(system, installed, program, release, script)?
         .None => replace(installed, program_in(release, program.command)?)?
     }
     Answer { status: 0, text: "Updated $name from $version to $newest.\n", problem: "" }

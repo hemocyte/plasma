@@ -93,7 +93,7 @@ priv fn fetch(curl: str, arguments: Vec<str>, limit: u64) -> Vec<u8> needs { std
     ]
     args.append_cloned(arguments)
     let got = std.sys.run_bytes(std.sys.Command { args, ..std.sys.command(curl) }, limit) catch {
-        std.sys.IoError { kind, .. } => fail not_started(kind)
+        std.sys.IoError { kind, .. } => fail not_started("curl", kind)
     }
     if got.truncated { fail Problem { text: "GitHub sent more than expected. Nothing has changed." } }
     if got.status != .Code(0) {
@@ -113,7 +113,7 @@ priv fn fetch_archive(curl: str, address: str) -> Vec<u8> needs { std.sys.Proces
     fetch(curl, arguments, MAX_ARCHIVE)?
 }
 
-priv fn not_started(kind: std.sys.IoKind) -> Problem {
-    if kind is .NotFound { return Problem { text: "An update needs curl, which isn't installed." } }
-    Problem { text: "Couldn't start curl." }
+priv fn not_started(tool: str, kind: std.sys.IoKind) -> Problem {
+    if kind is .NotFound { return Problem { text: "An update needs $tool, which isn't installed." } }
+    Problem { text: "Couldn't start $tool." }
 }
