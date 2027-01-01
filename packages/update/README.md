@@ -37,7 +37,7 @@ it runs from there.
 
 ## What a program needs
 
-- The capabilities `.Fs` and `.Process`. It starts `curl`, `uname` and `chmod`, and the new program once with
+- The capabilities `.Fs` and `.Process`. It starts `curl` and `uname`, and the new program once with
   `--version`, to see that it runs on this system. With an `installer` it also starts `tar` and that script.
 - Releases on GitHub with tags such as `v0.2.0`, an archive for each platform such as
   `limulus-0.2.0-linux-x64.tar.gz`, and their checksums in `SHA256SUMS`. The platforms are `linux-x64`,
