@@ -1,0 +1,213 @@
+/// These run the real thing in a temporary folder, with a `curl` that gives the files of a made-up release.
+namespace update
+
+/// Answers as GitHub would, from the files next to it, and writes down what it was asked for.
+priv const CURL: str = r#"#!/bin/sh
+here=$(dirname "$0")
+for last; do :; done
+echo "$*" >> "$here/asked"
+case "$last" in
+  */releases/latest) cat "$here/latest" ;;
+  *) if [ -f "$here/${last##*/}" ]; then cat "$here/${last##*/}"; else echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi ;;
+esac
+"#
+
+priv const OLD: str = "#!/bin/sh\necho old\n"
+priv const NEW: str = "#!/bin/sh\necho new\n"
+priv const ARCHIVE: str = "crab-0.2.0-linux-x64.tar.gz"
+
+priv fn crab() -> Program {
+    Program { name: "Crab", command: "crab", repository: "hemocyte/crab", version: "0.1.4" }
+}
+
+priv fn packed(path: str, program: str) -> Vec<u8> fails { tar.Error } {
+    let out: Vec<u8> = []
+    let writer = tar.Writer.new()
+    writer.write_entry(tar.Header.dir("crab-0.2.0-linux-x64"), b"", mut out)?
+    writer.write_entry(tar.Header.file(path, program.len), program, mut out)?
+    writer.write_entry(tar.Header.file("crab-0.2.0-linux-x64/README.md", 2), b"hi", mut out)?
+    writer.finish(mut out)?
+    std.compress.gzip.compress(out)
+}
+
+/// A folder with the made-up `curl`, the release 0.2.0, and the old program in `bin`.
+priv fn set_up(dir: str) -> System needs { std.sys.Fs } fails { std.sys.IoError, tar.Error } {
+    write_new("$dir/curl", 493, CURL)?
+    write_new("$dir/latest", 420, b"https://github.com/hemocyte/crab/releases/tag/v0.2.0")?
+    let archive = packed("crab-0.2.0-linux-x64/crab", NEW)?
+    write_new("$dir/$ARCHIVE", 420, archive)?
+    write_new("$dir/SHA256SUMS", 420, "${checksum(archive)}  $ARCHIVE\n")?
+    std.sys.Fs.create_dir("$dir/bin")?
+    write_new("$dir/bin/crab", 493, OLD)?
+    System { curl: "$dir/curl", path: "$dir/bin/crab", platform: "linux-x64" }
+}
+
+priv fn overwrite(path: str, text: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.remove(path)?
+    write_new(path, 420, text)?
+}
+
+/// Whether the old program is still there, with nothing else in the folder.
+priv fn nothing_changed(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("$dir/bin/crab")? == OLD && std.sys.Fs.list("$dir/bin")?.len() == 1
+}
+
+test "only these arguments ask for it" {
+    assert requested(["update"]) == .Some(.Update)
+    assert requested(["update", "--check"]) == .Some(.Check)
+    assert requested([]) == .None
+    assert requested(["--check", "update"]) == .None
+    assert requested(["update", "--check", "x"]) == .None
+    assert requested(["update", "other"]) == .None
+}
+
+test "it replaces the program" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        assert answer_on(system, crab(), .Update) == Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
+        assert std.sys.Fs.read_text(system.path)? == NEW
+        assert std.sys.Fs.stat(system.path)?.mode & 511 == 493
+        assert std.sys.Fs.list("${dir.path()}/bin")?.len() == 1
+    }
+}
+
+test "--check changes nothing" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        let text = "Crab 0.2.0 is available. You have 0.1.4.\n"
+        assert answer_on(system, crab(), .Check) == Answer { status: 1, text, problem: "" }
+        assert nothing_changed(dir.path())?
+        // One question, and no download.
+        assert std.sys.Fs.read_text("${dir.path()}/asked")?.split("\n").len() == 2
+    }
+}
+
+test "nothing to do" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        for request in [Request.Check, Request.Update] {
+            let newest = Program { version: "0.2.0", ..crab() }
+            assert answer_on(system, newest, request) == Answer { status: 0, text: "Crab 0.2.0 is the newest version.\n", problem: "" }
+            // It never goes back to an older version.
+            let newer = Program { version: "0.10.0", ..crab() }
+            let text = "You have Crab 0.10.0. The newest release is 0.2.0.\n"
+            assert answer_on(system, newer, request) == Answer { status: 0, text, problem: "" }
+        }
+        // A prerelease comes before its release.
+        assert answer_on(system, Program { version: "0.2.0-beta.1", ..crab() }, .Check).status == 1
+        assert nothing_changed(dir.path())?
+    }
+}
+
+/// What `update` says with one file of the release replaced, such as the archive.
+priv fn refusal(file: str, text: [u8]) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, tar.Error }
+{
+    let dir = std.test.TempDir.new()?
+    defer std.test.TempDir.close_quiet(move dir)
+    let system = set_up(dir.path())?
+    overwrite("${dir.path()}/$file", text)?
+    let answer = answer_on(system, crab(), .Update)
+    if answer.status != 2 || answer.text != "" || !nothing_changed(dir.path())? { return "it changed something: $answer" }
+    answer.problem
+}
+
+test "a wrong checksum" {
+    provide { std.sys.Host } {
+        let other = packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\necho evil\n")?
+        let said = refusal(ARCHIVE, other)?
+        assert said == "crab: The checksum of $ARCHIVE is wrong, so the download isn't what was released. Nothing has changed.\n"
+        // Not even if it's for another file, or if it isn't clear which one counts.
+        let none = "crab: Crab 0.2.0 has no program for this system (linux-x64). Nothing has changed.\n"
+        assert refusal("SHA256SUMS", "${checksum(other)}  x$ARCHIVE\n")? == none
+        assert refusal("SHA256SUMS", "${checksum(other)}  $ARCHIVE\n${checksum(b"")}  $ARCHIVE\n")? == none
+        assert refusal("SHA256SUMS", "")? == none
+    }
+}
+
+/// What `update` says about an archive with the right checksum.
+priv fn refusal_of(archive: [u8]) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, tar.Error }
+{
+    let dir = std.test.TempDir.new()?
+    defer std.test.TempDir.close_quiet(move dir)
+    let system = set_up(dir.path())?
+    overwrite("${dir.path()}/$ARCHIVE", archive)?
+    overwrite("${dir.path()}/SHA256SUMS", "${checksum(archive)}  $ARCHIVE\n")?
+    let answer = answer_on(system, crab(), .Update)
+    if answer.status != 2 || answer.text != "" || !nothing_changed(dir.path())? { return "it changed something: $answer" }
+    answer.problem
+}
+
+test "an archive without a program that works" {
+    provide { std.sys.Host } {
+        let broken = "crab: Couldn't get the program out of $ARCHIVE. Nothing has changed.\n"
+        assert refusal_of(b"not an archive")? == broken
+        assert refusal_of(packed("crab-0.2.0-linux-x64/other", NEW)?)? == broken
+        let whole = packed("crab-0.2.0-linux-x64/crab", NEW)?
+        assert refusal_of(whole.view_of()[..whole.len() - 9])? == broken
+        let lost = "crab: The new version doesn't start on this system. Nothing has changed.\n"
+        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/no/such/program\n")?)? == lost
+        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nkill -ILL $$$$\n")?)? == lost
+    }
+}
+
+test "GitHub doesn't answer" {
+    provide { std.sys.Host } {
+        let offline = "#!/bin/sh\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6\n"
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        std.sys.Fs.remove(system.curl)?
+        let missing = "crab: An update needs curl, which isn't installed.\n"
+        assert answer_on(system, crab(), .Check) == Answer { status: 2, text: "", problem: missing }
+        write_new(system.curl, 493, offline)?
+        let problem = "crab: Couldn't get it from GitHub. Nothing has changed.\ncurl: (6) Could not resolve host: github.com\n"
+        assert answer_on(system, crab(), .Check) == Answer { status: 2, text: "", problem: problem.clone() }
+        assert answer_on(system, crab(), .Update) == Answer { status: 2, text: "", problem }
+        assert nothing_changed(dir.path())?
+    }
+}
+
+test "a folder that isn't the user's" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        let bin = "${dir.path()}/bin"
+        assert runs("chmod", ["555", bin.clone()])
+        // Root may write everywhere.
+        if (try std.sys.Fs.write("$bin/x", [])) is .Ok(_) { return }
+        let problem = "crab: Crab is in $bin, and you may not change files there. Nothing has changed.\n"
+        assert answer_on(system, crab(), .Update) == Answer { status: 2, text: "", problem }
+        // It looked before the download.
+        assert std.sys.Fs.read_text("${dir.path()}/asked")?.split("\n").len() == 2
+        assert runs("chmod", ["755", bin.clone()])
+        assert nothing_changed(dir.path())?
+    }
+}
+
+test "only a plain version counts" {
+    let start = "https://github.com/hemocyte/crab/releases"
+    assert version_in("$start/tag/v1.20.3")? == "1.20.3"
+    for other in ["", start, "$start/tag/v1.2", "$start/tag/v1.2.3-beta.1", "$start/tag/v1.2.3/../x", "$start/tag/v1.2.3\n",
+        "$start/tag/crab-v1.2.3", "https://example.com/releases/tag/v1.2.3"] {
+        assert (try version_in(other)) is .Err(_)
+    }
+}
+
+/// The examples of FIPS 180-2.
+test "SHA-256" {
+    assert checksum(b"") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    assert checksum(b"abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    let million: Vec<u8> = Vec.filled<u8>(1_000_000, 97u8)
+    assert checksum(million) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+}

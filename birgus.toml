@@ -1,25 +1,14 @@
-# How Mytool releases. https://hemocyte.github.io/birgus/settings/ explains the keys.
-draft = true # so that the workflow can add the programs before it's published
+# How the packages release. https://hemocyte.github.io/birgus/settings/ explains the keys.
+pull_requests = "separate" # because each package goes its own way
 
-[[files]]
-path = "packages/*/package.blood"
+[packages.update]
+paths = ["packages/update/**"]
+
+[[packages.update.files]]
+path = "packages/update/package.blood"
 text = 'version: "{version}"'
 
-[[files]]
-path = "packages/mytool/main.blood"
-text = 'VERSION: str = "{version}"'
-
-[[files]]
+[[packages.update.files]]
 path = "README.md"
-text = "version={version}"
+text = 'tag: "update-v{version}"'
 stable = true # a prerelease doesn't change this file
-
-[[files]]
-path = "docs/site/install.mdx"
-text = "version={version}"
-stable = true
-
-[[files]]
-path = "docs/site/use.md"
-text = "Mytool {version}"
-stable = true

@@ -1,0 +1,119 @@
+/// The command `update` of a program, and `update --check`, which only says whether there's a newer version.
+/// The program gets its releases from GitHub. Each has one archive for each platform, such as
+/// `limulus-0.2.0-linux-x64.tar.gz`, and their checksums in `SHA256SUMS`.
+namespace update
+
+/// The program that updates itself.
+pub struct Program {
+    /// For people, such as `Limulus`.
+    pub name: str
+    /// The file in the archive, and the start of the archive's name, such as `limulus`.
+    pub command: str
+    /// On GitHub, such as `hemocyte/limulus`.
+    pub repository: str
+    /// The version that's running, such as `0.1.4`.
+    pub version: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum Request { Check, Update }
+
+/// What the program prints, and its exit status.
+///
+/// | | `update` | `update --check` |
+/// | --- | --- | --- |
+/// | 0 | It's the newest version now | It's the newest version |
+/// | 1 | | There's a newer one |
+/// | 2 | It didn't work, and nothing changed | It couldn't find out |
+@derive(Eq, Show)
+pub struct Answer {
+    pub status: u8
+    /// For the standard output.
+    pub text: str
+    /// For the standard error.
+    pub problem: str
+}
+
+/// Why something didn't work, as a sentence for the user.
+@derive(Eq, Show)
+priv struct Problem { text: str }
+
+/// What differs from one computer to the next, and in the tests.
+priv struct System {
+    curl: str
+    /// The file of the running program.
+    path: str
+    /// As in the name of an archive, such as `linux-x64`.
+    platform: str
+}
+
+/// What the arguments ask for, if they're exactly `update` or `update --check`.
+pub fn requested(arguments: [str]) -> Option<Request> {
+    if arguments.len == 1 && arguments[0] == "update" { return .Some(.Update) }
+    if arguments.len == 2 && arguments[0] == "update" && arguments[1] == "--check" { return .Some(.Check) }
+    .None
+}
+
+/// Does what was asked for. It uses `curl`, and never `sudo`.
+pub fn answer(program: Program, request: Request) -> Answer needs { std.sys.Fs, std.sys.Process } {
+    match try std.sys.Process.self_path() {
+        .Ok(path) => answer_on(System { curl: "curl", path, platform: platform() }, program, request)
+        .Err(_) => failed(program, "Couldn't find the file of the running program. Nothing has changed.")
+    }
+}
+
+priv fn answer_on(system: System, program: Program, request: Request) -> Answer needs { std.sys.Fs, std.sys.Process } {
+    match try attempt(system, program, request) {
+        .Ok(answer) => answer
+        .Err(problem) => failed(program, problem.text)
+    }
+}
+
+priv fn failed(program: Program, why: str) -> Answer {
+    Answer { status: 2, text: "", problem: "${program.command}: $why\n" }
+}
+
+priv fn attempt(system: System, program: Program, request: Request) -> Answer
+    needs { std.sys.Fs, std.sys.Process }
+    fails { Problem }
+{
+    let newest = newest_version(system.curl, program.repository)?
+    let Program { name, version, .. } = program.clone()
+    match order(newest, version)? {
+        .Equal => return Answer { status: 0, text: "$name $version is the newest version.\n", problem: "" }
+        .Less => return Answer { status: 0, text: "You have $name $version. The newest release is $newest.\n", problem: "" }
+        .Greater => ()
+    }
+    if request is .Check {
+        return Answer { status: 1, text: "$name $newest is available. You have $version.\n", problem: "" }
+    }
+    // Before the download, because that would be for nothing.
+    let installed = installed_at(system.path, name)?
+    try_writing(installed)?
+    replace(installed, released_program(system, program, newest)?)?
+    Answer { status: 0, text: "Updated $name from $version to $newest.\n", problem: "" }
+}
+
+priv fn order(a: str, b: str) -> std.Ordering fails { Problem } {
+    match (try semver.Version.parse(a), try semver.Version.parse(b)) {
+        (.Ok(x), .Ok(y)) => x.cmp_precedence(y)
+        _ => fail Problem { text: "Couldn't compare the versions $a and $b." }
+    }
+}
+
+/// The name of this platform in our archives, or one that none of them has.
+priv fn platform() -> str needs { std.sys.Process } {
+    // Blood only tells packages of the same workspace which processor it is.
+    let uname = std.sys.Command { args: ["-m"], ..std.sys.command("uname") }
+    let machine = match try std.sys.run_bytes(uname, MAX_TEXT) {
+        .Ok(said) => text_of(said.stdout)
+        .Err(_) => return "unknown"
+    }
+    let arm = machine == "aarch64\n" || machine == "arm64\n"
+    match std.os.target() {
+        .Linux => if arm { "linux-arm64" } else { "linux-x64" }
+        .MacOs => if arm { "macos-arm64" } else { "macos-x64" }
+        .Windows => "windows"
+        .Wasm => "wasm"
+    }
+}

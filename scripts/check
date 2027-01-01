@@ -3,11 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH=$PATH:$HOME/.blood/bin
-scripts/check-version
 blood check
 blood lint
 blood test
-scripts/build
-scripts/test-docs
-scripts/package
 scripts/check-workflows

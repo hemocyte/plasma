@@ -1,0 +1,25 @@
+namespace update
+
+/// One file of a `.tar.gz`, if it's in there as an ordinary file. Without one, this is `.None`.
+priv fn unpacked(packed: [u8], path: str) -> Option<Vec<u8>> fails { std.compress.gzip.Error, tar.Error } {
+    // This refuses the same name twice.
+    let reader = tar.Reader.with_options(tar.Options.extract())
+    reader.push(std.compress.gzip.decompress(packed, MAX_PROGRAM)?)
+    reader.finish()
+    let bytes = std.bytes.Bytes.new()
+    let found = false
+    let wanted = false
+    loop {
+        match reader.next()? {
+            .Entry { header } => {
+                wanted = header.path == path && header.kind is .Regular
+                if wanted { found = true }
+            }
+            .Data { at, len } => if wanted { bytes.push_bytes(reader.buffer()[at..at + len]) }
+            .EntryEnd => wanted = false
+            .End | .NeedMore => break
+        }
+    }
+    reader.expect_end()?
+    if found { .Some(bytes.into_vec()) } else { .None }
+}

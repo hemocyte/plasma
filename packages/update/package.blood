@@ -1,0 +1,12 @@
+/// The command `update` for a program that has its releases on GitHub.
+Package {
+    name: "update"
+    version: "0.1.0"
+    entry: "update"
+    caps: [.Fs, .Process]
+    test_caps: [.Env]
+    deps: [
+        Dep { name: "semver", source: .Blood, caps: [] }
+        Dep { name: "tar", source: .Blood, caps: [] }
+    ]
+}

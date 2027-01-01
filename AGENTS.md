@@ -2,14 +2,13 @@
 
 Read [README.md](README.md) first.
 
-<!-- template -->
 ## Rules for this repository
 
-- Every new project starts with a copy of all this. So keep it small, and put in only what each project needs.
-- A part between the two comments around this one is only for the template. `scripts/rename` takes it out.
-- After a change, also run `scripts/rename` in a copy of the repository, and then `scripts/check` there.
+- It's under the MIT license. Don't copy code from Limulus or Pagurus, which are under the GPL.
+- A package gets only the capabilities that it needs, because every project that uses it has to grant them.
+- Projects fetch a package by its tag, and Blood refuses more in a fetched package than here. So also try a change in
+  one of them, as [README.md](README.md#try-a-change-in-a-project) explains.
 
-<!-- /template -->
 <!-- hemocyte shared rules, version 0.4.0. Change them in hemocyte/.github, not here. -->
 ## Rules for every Hemocyte repository
 
