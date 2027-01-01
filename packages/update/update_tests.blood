@@ -66,9 +66,11 @@ test "it replaces the program" {
         let dir = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move dir)
         let system = set_up(dir.path())?
+        // More than a new file gets with a usual `umask`.
+        assert runs("chmod", ["777", system.path.clone()])
         assert answer_on(system, crab(), .Update) == Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
         assert std.sys.Fs.read_text(system.path)? == NEW
-        assert std.sys.Fs.stat(system.path)?.mode & 511 == 493
+        assert std.sys.Fs.stat(system.path)?.mode & 511 == 511
         assert std.sys.Fs.list("${dir.path()}/bin")?.len() == 1
     }
 }

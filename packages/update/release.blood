@@ -54,12 +54,9 @@ priv fn released_archive(system: System, program: Program, version: str) -> Rele
 }
 
 priv fn program_in(release: Release, command: str) -> Vec<u8> fails { Problem } {
-    let problem = broken(release)
-    let found = unpacked(release.packed, "${release.folder}/$command") catch { _ => fail problem }
-    match move found {
-        .Some(bytes) => bytes
-        .None => fail problem
-    }
+    let found = unpacked(release.packed, "${release.folder}/$command") catch { _ => fail broken(release) }
+    let .Some(program) = move found else { fail broken(release) }
+    program
 }
 
 priv fn broken(release: Release) -> Problem {
@@ -80,9 +77,7 @@ priv fn checksum_for(name: str, sums: str) -> Option<str> {
 }
 
 priv fn checksum(bytes: [u8]) -> str {
-    let hash = std.crypto.Sha256.new()
-    hash.update(bytes)
-    std.enc.hex_str(hash.finish())
+    std.enc.hex_str(std.crypto.sha256(bytes))
 }
 
 priv fn text_of(bytes: [u8]) -> str {
@@ -99,7 +94,6 @@ priv fn fetch(curl: str, arguments: Vec<str>, limit: u64) -> Vec<u8> needs { std
     let got = std.sys.run_bytes(std.sys.Command { args, ..std.sys.command(curl) }, limit) catch {
         std.sys.IoError { kind, .. } => fail not_started(kind)
     }
-    if got.spawn is .Some(why) { fail not_started(why.kind) }
     if got.truncated { fail Problem { text: "GitHub sent more than expected. Nothing has changed." } }
     if got.status != .Code(0) {
         let said = text_of(got.stderr).trim()

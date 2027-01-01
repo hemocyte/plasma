@@ -44,6 +44,8 @@ priv fn Installed.write(installed: Installed, bytes: [u8]) needs { std.sys.Fs } 
 priv fn write_new(path: str, mode: u32, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, mode)?
     defer std.sys.Fs.close(move fd)?
+    // A new file has fewer permissions if the user's `umask` says so, and then others couldn't run it any more.
+    std.sys.set_file_mode(fd, mode)?
     std.sys.Fs.write_all(fd, bytes)?
     std.sys.Fs.sync(fd, .Ordered)?
 }
@@ -63,24 +65,18 @@ priv fn Installed.problem(installed: Installed, why: std.sys.IoError) -> Problem
     Problem { text: "Couldn't write to $folder (${why.kind}). Nothing has changed." }
 }
 
+/// Removes the draft, whether it's a file or a folder.
 priv fn Installed.clean_up(installed: Installed) needs { std.sys.Fs } {
     // If this doesn't work, there's nothing else to try, and the program is whole anyway.
-    let _ = try std.sys.Fs.remove(installed.draft)
+    let _ = try std.sys.Fs.remove_tree(installed.draft)
 }
 
 priv fn replace(installed: Installed, program: [u8]) needs { std.sys.Fs, std.sys.Process } fails { Problem } {
     installed.write(program)?
+    errdefer installed.clean_up()
     // If it can't run here, the old one stays.
-    if !installed.allow_all() || !starts(installed.draft) {
-        installed.clean_up()
-        fail Problem { text: CANNOT_START }
-    }
-    std.sys.Fs.rename(installed.draft, installed.path) catch {
-        why => {
-            installed.clean_up()
-            fail installed.problem(why)
-        }
-    }
+    if !starts(installed.draft) { fail Problem { text: CANNOT_START } }
+    std.sys.Fs.rename(installed.draft, installed.path) catch { why => fail installed.problem(why) }
 }
 
 /// Unpacks the release, and runs its own script, which knows where everything goes.
@@ -89,18 +85,9 @@ priv fn install(installed: Installed, program: Program, release: Release, script
     fails { Problem }
 {
     std.sys.Fs.create_dir_mode(installed.draft, 448) catch { why => fail installed.problem(why) }
-    let result = try run_installer(installed, program, release, script)
-    // If this doesn't work, there's nothing else to try. It's only a folder that nobody needs.
-    let _ = try std.sys.Fs.remove_tree(installed.draft)
-    if result is .Err(problem) { fail problem }
-}
-
-priv fn run_installer(installed: Installed, program: Program, release: Release, script: str)
-    needs { std.sys.Fs, std.sys.Process }
-    fails { Problem }
-{
+    defer installed.clean_up()
     let packed = "${installed.draft}/${release.archive}"
-    write_new(packed, 384, release.packed) catch { why => fail installed.problem(why) }
+    std.sys.Fs.write(packed, release.packed) catch { why => fail installed.problem(why) }
     if !runs("tar", ["-xzf", packed, "-C", installed.draft.clone()]) { fail broken(release) }
     let folder = "${installed.draft}/${release.folder}"
     let fresh = "$folder/${program.command}"
@@ -112,20 +99,11 @@ priv fn run_installer(installed: Installed, program: Program, release: Release, 
     let got = std.sys.run_bytes(command, MAX_TEXT) catch {
         _ => fail Problem { text: "Couldn't start the script that installs $name. Nothing has changed." }
     }
-    if got.spawn is .Some(_) {
-        fail Problem { text: "Couldn't start the script that installs $name. Nothing has changed." }
-    }
     if got.status != .Code(0) {
         // It can have done a part of its work, so this doesn't say that nothing changed.
         let said = text_of(got.stderr).trim()
         fail Problem { text: "Couldn't install $name ${release.version}.\n$said" }
     }
-}
-
-/// A new file has fewer permissions if the user's `umask` says so, and then others couldn't run it any more.
-priv fn Installed.allow_all(installed: Installed) -> bool needs { std.sys.Process } {
-    let m = installed.mode
-    runs("chmod", ["${m / 64}${m / 8 % 8}${m % 8}", installed.draft.clone()])
 }
 
 /// Whether the system can run it at all. What it thinks of `--version` doesn't matter.
@@ -138,10 +116,10 @@ priv fn runs(program: str, move args: Vec<str>) -> bool needs { std.sys.Process 
     status_of(std.sys.Command { args, ..std.sys.command(program) }) == .Code(0)
 }
 
-/// `Unknown` if it couldn't start.
+/// `Unknown` if it couldn't start or took too long.
 priv fn status_of(command: std.sys.Command) -> std.sys.Exit needs { std.sys.Process } {
     match try std.sys.run_bytes(command, MAX_TEXT) {
-        .Ok(got) => if got.spawn is .None { got.status } else { .Unknown }
+        .Ok(got) => got.status
         .Err(_) => .Unknown
     }
 }
