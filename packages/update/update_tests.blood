@@ -61,6 +61,17 @@ test "only these arguments ask for it" {
     assert requested(["update", "other"]) == .None
 }
 
+test "the platform is the one in the name of an archive" {
+    assert platform_of(.Linux, "x86_64") == "linux-x64"
+    assert platform_of(.Linux, "aarch64") == "linux-arm64"
+    assert platform_of(.MacOs, "arm64") == "macos-arm64"
+    assert platform_of(.MacOs, "x86_64") == "macos-x64"
+    // No archive is for these, so nothing is downloaded.
+    assert platform_of(.Linux, "riscv64") == "linux-unknown"
+    assert platform_of(.Linux, "") == "linux-unknown"
+    provide { std.sys.Host } { assert !platform().contains("unknown") }
+}
+
 test "it replaces the program" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.new()?
