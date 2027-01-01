@@ -1,0 +1,143 @@
+name: Release
+
+# Birgus keeps a pull request with the next version. When that's merged, the same run makes
+# the tag and a draft release, builds and tests the programs, and publishes. docs/releasing.md has more.
+#
+# Only the job `birgus` waits for other runs. If the whole workflow did, a release that's stuck in a later
+# job would also stop the updates of the release pull request.
+on: # zizmor: ignore[concurrency-limits]
+  push:
+    branches: [main]
+  # For the first time, when there's an App but nothing new on main.
+  workflow_dispatch:
+
+permissions: {}
+
+defaults:
+  run:
+    # Unlike the default, this fails when any command in a pipe does.
+    shell: bash
+
+jobs:
+  # The only job with the App's token. It runs only the released Birgus, and the action checks where that
+  # comes from.
+  birgus:
+    name: Release pull request, tag and draft
+    # The variable is there once the GitHub App is.
+    if: github.ref == 'refs/heads/main' && vars.RELEASE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One at a time, and the others wait. The jobs after this one don't hold them up.
+    concurrency:
+      group: birgus
+      cancel-in-progress: false
+      queue: max
+    # Only main can use it, and the App only trusts this workflow in it.
+    environment: release
+    permissions:
+      id-token: write # to log in as the App
+      contents: read # to check out
+    outputs:
+      tag: ${{ steps.birgus.outputs.tag }}
+      releases: ${{ steps.birgus.outputs.releases }}
+    steps:
+      # A pull request made with the workflow's own token wouldn't start CI.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+      # The newest main, also when this job had to wait.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hemocyte/birgus@4ec698390accba01bf62c0f5bbc9781de7e99012 # v0.2.0
+        id: birgus
+        with:
+          command: release
+          token: ${{ steps.app.outputs.token }}
+
+  # Nothing here uses a cache, which another run could have filled.
+  build:
+    name: Build on ${{ matrix.runner }}
+    needs: birgus
+    if: needs.birgus.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.birgus.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit of the release. main may have newer ones.
+          ref: refs/tags/${{ needs.birgus.outputs.tag }}
+          persist-credentials: false
+      - uses: hemocyte/.github/actions/setup-blood@c210ff9d36861f5cbb6e4df541fbd0e14b312b48 # v0.3.0
+      - run: scripts/check-version "$TAG"
+      # This also builds the program and packs it.
+      - run: scripts/check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.runner }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # The only job that can write. It doesn't run anything from the repository or the archives.
+  publish:
+    name: Publish
+    needs: [birgus, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to change the release
+      id-token: write # to sign the attestations
+      attestations: write # to store them
+    env:
+      TAG: ${{ needs.birgus.outputs.tag }}
+      # Not for a prerelease.
+      LATEST: ${{ fromJSON(needs.birgus.outputs.releases)[0].latest }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # By their full names, so that no other job can add a file.
+          pattern: program-{ubuntu-24.04,ubuntu-24.04-arm,macos-15}
+          path: dist
+          merge-multiple: true
+      - name: Write the checksums
+        working-directory: dist
+        run: |
+          version=${TAG#v}
+          sha256sum "mytool-$version-linux-x64.tar.gz" "mytool-$version-linux-arm64.tar.gz" \
+            "mytool-$version-macos-arm64.tar.gz" | tee SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      # Nothing can change after publishing, so that comes last.
+      - run: gh release upload "$TAG" --clobber dist/*
+      - run: gh release edit "$TAG" --draft=false --latest="$LATEST"
+
+  # The release is done by now. If this fails, the daily build of the site picks it up.
+  site:
+    name: Update the documentation
+    needs: publish
+    if: vars.SITE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Not in the environment `release`, because the App for releases trusts every job in that.
+    permissions:
+      id-token: write # to log in as the App of the site
+    steps:
+      - uses: hemocyte/.github/actions/update-site@c210ff9d36861f5cbb6e4df541fbd0e14b312b48 # v0.3.0
+        with:
+          client-id: ${{ vars.SITE_APP_CLIENT_ID }}

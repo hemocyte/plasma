@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Checks that every file that birgus.toml names has the same version.
+
+    scripts/check-version          fails if they differ
+    scripts/check-version v0.1.0   also if they aren't this one
+"""
+import pathlib, re, sys, tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+VERSION = r"\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?"
+places = []  # The file, its version, and whether only stable releases change it.
+for entry in tomllib.loads((ROOT / "birgus.toml").read_text())["files"]:
+    texts = entry["text"] if isinstance(entry["text"], list) else [entry["text"]]
+    for path in sorted(ROOT.glob(entry["path"])):
+        for text in texts:
+            before, after = map(re.escape, text.split("{version}"))
+            found = re.findall(f"{before}({VERSION}){after}", path.read_text())
+            places += [(path, version, entry.get("stable", False)) for version in found or [None]]
+
+wanted = sys.argv[1].removeprefix("v") if len(sys.argv) > 1 else places[0][1]
+# In a prerelease, a file for stable releases still has the last stable version.
+checked = [(path, version) for path, version, stable in places if not (stable and version and "-" in (wanted or ""))]
+wrong = [f"{path.relative_to(ROOT)} has {version or 'no version'}, not {wanted}" for path, version in checked if version is None or version != wanted]
+print(*wrong or [f"{len(checked)} places have the version {wanted}"], sep="\n")
+sys.exit(1 if wrong else 0)

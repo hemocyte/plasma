@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+    # `edited` is for the title.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions: {}
+
+defaults:
+  run:
+    # Unlike the default, this fails when any command in a pipe does.
+    shell: bash
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hemocyte/.github/actions/setup-blood@c210ff9d36861f5cbb6e4df541fbd0e14b312b48 # v0.3.0
+        with:
+          cache: 'true'
+      - run: scripts/check
+
+  # Builds the whole site with the pages in docs/site.
+  docs:
+    name: Documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hemocyte/.github/actions/check-docs@c210ff9d36861f5cbb6e4df541fbd0e14b312b48 # v0.3.0
+
+  # The part of AGENTS.md that all repositories of Hemocyte share, and the skills in .claude/skills.
+  shared:
+    name: Shared rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hemocyte/.github/actions/check-shared@7ef1b68d1742de29bf79fed9a0d880d54ba91c9c # v0.4.0
+
+  # Checks the title, which becomes the commit on main, and birgus.toml with the versions in the files.
+  birgus:
+    name: Birgus
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: hemocyte/birgus@4ec698390accba01bf62c0f5bbc9781de7e99012 # v0.2.0
+        with:
+          command: check
+
+  # The only check that main requires. A job that was skipped counts as passed on GitHub, so this
+  # says which ones may be skipped.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [check, docs, shared, birgus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: |
+          status=0
+          expect() { # job, whether it had to run
+            result=$(jq --raw-output --arg job "$1" '.[$job].result' <<< "$RESULTS")
+            if [ "$2" = true ]; then wanted=success; else wanted=skipped; fi
+            echo "$1: $result, should be $wanted"
+            if [ "$result" != "$wanted" ]; then status=1; fi
+          }
+          expect check true
+          expect docs true
+          expect shared true
+          expect birgus "$PULL_REQUEST"
+          exit "$status"
