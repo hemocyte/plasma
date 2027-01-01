@@ -73,6 +73,36 @@ test "it replaces the program" {
     }
 }
 
+test "it asks GitHub for the newest release, its checksums and its archive" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        assert answer_on(set_up(dir.path())?, crab(), .Update).status == 0
+        let asked = std.sys.Fs.read_text("${dir.path()}/asked")?.trim().split("\n")
+        let from = "https://github.com/hemocyte/crab/releases"
+        let wanted = ["$from/latest", "$from/download/v0.2.0/SHA256SUMS", "$from/download/v0.2.0/$ARCHIVE"]
+        assert asked.len() == wanted.len()
+        for i in 0..wanted.len() {
+            assert asked[i].ends_with(" ${wanted[i]}")
+            // Without these, the real one allows plain HTTP, takes an error page for a file, or stops at a redirect.
+            for option in ["--proto =https ", "--fail ", "--location "] { assert asked[i].contains(option) }
+        }
+    }
+}
+
+test "the old program stays whole while another one still has it open" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        // A second name for the same file shows whether something wrote into it.
+        assert runs("ln", [system.path.clone(), "${dir.path()}/open"])
+        assert answer_on(system, crab(), .Update).status == 0
+        assert std.sys.Fs.read_text("${dir.path()}/open")? == OLD
+        assert std.sys.Fs.read_text(system.path)? == NEW
+    }
+}
+
 test "--check changes nothing" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.new()?
@@ -157,6 +187,9 @@ test "an archive without a program that works" {
         let lost = "crab: The new version doesn't start on this system. Nothing has changed.\n"
         assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/no/such/program\n")?)? == lost
         assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nkill -ILL $$$$\n")?)? == lost
+        // The shell and the loader of the system end with these if they can't start something.
+        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nexit 126\n")?)? == lost
+        assert refusal_of(packed("crab-0.2.0-linux-x64/crab", "#!/bin/sh\nexit 127\n")?)? == lost
     }
 }
 
@@ -226,6 +259,20 @@ test "a script that doesn't work" {
         assert refusal_to_install("#!/no/such/program\n", INSTALLER)? == lost
         let unknown = "crab: Couldn't start the script that installs Crab. Nothing has changed.\n"
         assert refusal_to_install(NEW, "#!/no/such/program\n")? == unknown
+    }
+}
+
+test "a script that fails after it replaced the program" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up_installer(dir.path(), NEW, "${INSTALLER}echo 'no icons' >&2\nexit 1\n")?
+        // It doesn't say that nothing changed.
+        let problem = "crab: Couldn't install Crab 0.2.0.\nno icons\n"
+        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem }
+        assert std.sys.Fs.read_text(system.path)? == NEW
+        // The folder with the archive is gone.
+        assert std.sys.Fs.list("${dir.path()}/bin")?.len() == 2
     }
 }
 
