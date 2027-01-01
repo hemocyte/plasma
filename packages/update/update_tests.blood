@@ -160,6 +160,86 @@ test "an archive without a program that works" {
     }
 }
 
+/// Puts the program where it belongs, next to what else it needs.
+priv const INSTALLER: str = r#"#!/bin/sh
+bin=$(cd "$(dirname "$0")/../../.." && pwd)
+cp "$1" "$bin/new" && mv "$bin/new" "$bin/crab"
+cp "$(dirname "$0")/../README.md" "$bin/readme"
+echo "a lot of text"
+"#
+
+/// Like `set_up`, for a program with a script that installs it.
+priv fn set_up_installer(dir: str, program: str, script: str) -> System
+    needs { std.sys.Fs }
+    fails { std.sys.IoError, tar.Error }
+{
+    let system = set_up(dir)?
+    let out: Vec<u8> = []
+    let writer = tar.Writer.new()
+    let folder = "crab-0.2.0-linux-x64"
+    writer.write_entry(tar.Header { mode: 493, ..tar.Header.file("$folder/crab", program.len) }, program, mut out)?
+    writer.write_entry(tar.Header { mode: 493, ..tar.Header.file("$folder/scripts/install.sh", script.len) }, script, mut out)?
+    writer.write_entry(tar.Header.file("$folder/README.md", 2), b"hi", mut out)?
+    writer.finish(mut out)?
+    let archive = std.compress.gzip.compress(out)
+    overwrite("$dir/$ARCHIVE", archive)?
+    overwrite("$dir/SHA256SUMS", "${checksum(archive)}  $ARCHIVE\n")?
+    system
+}
+
+priv fn crab_with_installer() -> Program {
+    Program { installer: .Some("scripts/install.sh"), ..crab() }
+}
+
+test "the script of the release installs it" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up_installer(dir.path(), NEW, INSTALLER)?
+        let done = Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
+        assert answer_on(system, crab_with_installer(), .Update) == done
+        assert std.sys.Fs.read_text(system.path)? == NEW
+        assert std.sys.Fs.read_text("${dir.path()}/bin/readme")? == "hi"
+        // The folder with the archive is gone.
+        assert std.sys.Fs.list("${dir.path()}/bin")?.len() == 2
+    }
+}
+
+/// What `update` says if the program or the script of the release is this one.
+priv fn refusal_to_install(program: str, script: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed, tar.Error }
+{
+    let dir = std.test.TempDir.new()?
+    defer std.test.TempDir.close_quiet(move dir)
+    let system = set_up_installer(dir.path(), program, script)?
+    let answer = answer_on(system, crab_with_installer(), .Update)
+    if answer.status != 2 || answer.text != "" || !nothing_changed(dir.path())? { return "it changed something: $answer" }
+    answer.problem
+}
+
+test "a script that doesn't work" {
+    provide { std.sys.Host } {
+        let said = refusal_to_install(NEW, "#!/bin/sh\necho 'no space' >&2\nexit 1\n")?
+        assert said == "crab: Couldn't install Crab 0.2.0.\nno space\n"
+        let lost = "crab: The new version doesn't start on this system. Nothing has changed.\n"
+        assert refusal_to_install("#!/no/such/program\n", INSTALLER)? == lost
+        let unknown = "crab: Couldn't start the script that installs Crab. Nothing has changed.\n"
+        assert refusal_to_install(NEW, "#!/no/such/program\n")? == unknown
+    }
+}
+
+test "an archive without the script" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        let problem = "crab: Couldn't get the program out of $ARCHIVE. Nothing has changed.\n"
+        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem: problem.clone() }
+        assert nothing_changed(dir.path())?
+    }
+}
+
 test "GitHub doesn't answer" {
     provide { std.sys.Host } {
         let offline = "#!/bin/sh\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 6\n"

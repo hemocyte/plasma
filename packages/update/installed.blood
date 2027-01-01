@@ -1,6 +1,8 @@
 /// Puts the new program in the place of the old one.
 namespace update
 
+priv const CANNOT_START: str = "The new version doesn't start on this system. Nothing has changed."
+
 /// The file of a program, and what it may be replaced with.
 priv struct Installed {
     name: str
@@ -9,7 +11,8 @@ priv struct Installed {
     /// The permissions, such as 0o755.
     mode: u32
     /// The new program, until it gets the name of the old one. It's in the same folder, because only that way
-    /// one step replaces the old one, and there's a whole program at any time.
+    /// one step replaces the old one, and there's a whole program at any time. With an installer, this is the
+    /// folder with the unpacked archive. There, this user may run programs, and nobody else can change it.
     draft: str
 }
 
@@ -70,13 +73,52 @@ priv fn replace(installed: Installed, program: [u8]) needs { std.sys.Fs, std.sys
     // If it can't run here, the old one stays.
     if !installed.allow_all() || !starts(installed.draft) {
         installed.clean_up()
-        fail Problem { text: "The new version doesn't start on this system. Nothing has changed." }
+        fail Problem { text: CANNOT_START }
     }
     std.sys.Fs.rename(installed.draft, installed.path) catch {
         why => {
             installed.clean_up()
             fail installed.problem(why)
         }
+    }
+}
+
+/// Unpacks the release, and runs its own script, which knows where everything goes.
+priv fn install(installed: Installed, program: Program, release: Release, script: str)
+    needs { std.sys.Fs, std.sys.Process }
+    fails { Problem }
+{
+    std.sys.Fs.create_dir_mode(installed.draft, 448) catch { why => fail installed.problem(why) }
+    let result = try run_installer(installed, program, release, script)
+    // If this doesn't work, there's nothing else to try. It's only a folder that nobody needs.
+    let _ = try std.sys.Fs.remove_tree(installed.draft)
+    if result is .Err(problem) { fail problem }
+}
+
+priv fn run_installer(installed: Installed, program: Program, release: Release, script: str)
+    needs { std.sys.Fs, std.sys.Process }
+    fails { Problem }
+{
+    let packed = "${installed.draft}/${release.archive}"
+    write_new(packed, 384, release.packed) catch { why => fail installed.problem(why) }
+    if !runs("tar", ["-xzf", packed, "-C", installed.draft.clone()]) { fail broken(release) }
+    let folder = "${installed.draft}/${release.folder}"
+    let fresh = "$folder/${program.command}"
+    let missing = (try std.sys.Fs.stat(fresh)) is .Err(_) || (try std.sys.Fs.stat("$folder/$script")) is .Err(_)
+    if missing { fail broken(release) }
+    if !starts(fresh) { fail Problem { text: CANNOT_START } }
+    let command = std.sys.Command { args: [fresh], ..std.sys.command("$folder/$script") }
+    let name = program.name.clone()
+    let got = std.sys.run_bytes(command, MAX_TEXT) catch {
+        _ => fail Problem { text: "Couldn't start the script that installs $name. Nothing has changed." }
+    }
+    if got.spawn is .Some(_) {
+        fail Problem { text: "Couldn't start the script that installs $name. Nothing has changed." }
+    }
+    if got.status != .Code(0) {
+        // It can have done a part of its work, so this doesn't say that nothing changed.
+        let said = text_of(got.stderr).trim()
+        fail Problem { text: "Couldn't install $name ${release.version}.\n$said" }
     }
 }
 
