@@ -13,6 +13,9 @@ pub struct Program {
     pub repository: str
     /// The version that's running, such as `0.1.4`.
     pub version: str
+    /// A script in the archive that installs the program, such as `scripts/install.sh`, for a program that is more
+    /// than one file. It gets the new program as its only argument. Without one, `update` replaces the file.
+    pub installer: Option<str> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -24,7 +27,7 @@ pub enum Request { Check, Update }
 /// | --- | --- | --- |
 /// | 0 | It's the newest version now | It's the newest version |
 /// | 1 | | There's a newer one |
-/// | 2 | It didn't work, and nothing changed | It couldn't find out |
+/// | 2 | It didn't work | It couldn't find out |
 @derive(Eq, Show)
 pub struct Answer {
     pub status: u8
@@ -90,7 +93,11 @@ priv fn attempt(system: System, program: Program, request: Request) -> Answer
     // Before the download, because that would be for nothing.
     let installed = installed_at(system.path, name)?
     try_writing(installed)?
-    replace(installed, released_program(system, program, newest)?)?
+    let release = released_archive(system, program, newest)?
+    match program.installer {
+        .Some(script) => install(installed, program, release, script)?
+        .None => replace(installed, program_in(release, program.command)?)?
+    }
     Answer { status: 0, text: "Updated $name from $version to $newest.\n", problem: "" }
 }
 

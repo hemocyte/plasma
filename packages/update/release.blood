@@ -28,8 +28,17 @@ priv fn version_in(address: str) -> str fails { Problem } {
     fail Problem { text: "Couldn't find the newest version on GitHub." }
 }
 
-/// The program from the archive for this platform, after its checksum was right.
-priv fn released_program(system: System, program: Program, version: str) -> Vec<u8> needs { std.sys.Process } fails { Problem } {
+/// The archive of a release for this platform, after its checksum was right.
+priv struct Release {
+    version: str
+    /// The only folder in the archive, such as `limulus-0.2.0-linux-x64`.
+    folder: str
+    /// The name of the archive.
+    archive: str
+    packed: Vec<u8>
+}
+
+priv fn released_archive(system: System, program: Program, version: str) -> Release needs { std.sys.Process } fails { Problem } {
     let folder = "${program.command}-$version-${system.platform}"
     let archive = "$folder.tar.gz"
     let from = "https://github.com/${program.repository}/releases/download/v$version"
@@ -41,12 +50,20 @@ priv fn released_program(system: System, program: Program, version: str) -> Vec<
     if checksum(packed) != wanted {
         fail Problem { text: "The checksum of $archive is wrong, so the download isn't what was released. Nothing has changed." }
     }
-    let broken = Problem { text: "Couldn't get the program out of $archive. Nothing has changed." }
-    let found = unpacked(packed, "$folder/${program.command}") catch { _ => fail broken }
+    Release { version: version.clone(), folder, archive, packed }
+}
+
+priv fn program_in(release: Release, command: str) -> Vec<u8> fails { Problem } {
+    let problem = broken(release)
+    let found = unpacked(release.packed, "${release.folder}/$command") catch { _ => fail problem }
     match move found {
         .Some(bytes) => bytes
-        .None => fail broken
+        .None => fail problem
     }
+}
+
+priv fn broken(release: Release) -> Problem {
+    Problem { text: "Couldn't get the program out of ${release.archive}. Nothing has changed." }
 }
 
 /// The checksum of a file in the output of `sha256sum`. There's none if the file is there twice.

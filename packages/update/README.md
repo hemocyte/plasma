@@ -21,10 +21,24 @@ if update.requested(std.os.args()) is .Some(request) {
 It replaces the file of the running program, wherever that is. If you started it through a link, that's the file
 behind the link. If you may not change files in that folder, it stops before the download. It never uses `sudo`.
 
+## A program that is more than one file
+
+Some programs also have an icon or an entry in the app menu. Then put a script into the archive, and name it in
+`installer`:
+
+```blood
+update.Program { name: "Vein", command: "vein", repository: "hemocyte/vein", version: VERSION, installer: .Some("scripts/install.sh") }
+```
+
+`update` unpacks the archive next to the running program, and starts the script with the path of the new program as
+its only argument. The script puts everything in its place. If it fails, `update` shows what it wrote to the
+standard error. `update` doesn't look where the script installs the program, so the program itself has to check that
+it runs from there.
+
 ## What a program needs
 
 - The capabilities `.Fs` and `.Process`. It starts `curl`, `uname` and `chmod`, and the new program once with
-  `--version`, to see that it runs on this system.
+  `--version`, to see that it runs on this system. With an `installer` it also starts `tar` and that script.
 - Releases on GitHub with tags such as `v0.2.0`, an archive for each platform such as
   `limulus-0.2.0-linux-x64.tar.gz`, and their checksums in `SHA256SUMS`. The platforms are `linux-x64`,
   `linux-arm64`, `macos-arm64` and `macos-x64`.
