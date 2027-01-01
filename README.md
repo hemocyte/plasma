@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="128" alt="The logo of Plasma, a yellow drop with a package in it">
+
 # Plasma
 
 Packages that the programs of [Hemocyte](https://github.com/hemocyte) share, written in

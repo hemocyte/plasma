@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>Plasma</title>
+  <rect width="1024" height="1024" rx="150" fill="#573000"/>
+  <path fill="#ffc94a" d="M512 84C570 214 812 404 812 632A300 300 0 0 1 212 632C212 404 454 214 512 84Z"/>
+  <path fill="#fff3ec" stroke="#573000" stroke-width="36" stroke-linejoin="round" d="M512 430L686 530V730L512 830L338 730V530Z"/>
+  <path fill="none" stroke="#573000" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" d="M338 530L512 630L686 530M512 630V830"/>
+</svg>
