@@ -40,7 +40,7 @@ jobs:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - uses: hemocyte/birgus@4ec698390accba01bf62c0f5bbc9781de7e99012 # v0.2.0
+      - uses: hemocyte/birgus@eafa9914b7aeeab7407d43dac8931fcd20f5c063 # v0.2.1
         with:
           command: release
           token: ${{ steps.app.outputs.token }}
