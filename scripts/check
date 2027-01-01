@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs every check. CI runs this too, on each platform.
+# Checks the code, and on Linux on x86-64 also the workflows and scripts. CI runs this too, on each platform.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH=$PATH:$HOME/.blood/bin

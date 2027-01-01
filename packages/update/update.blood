@@ -14,7 +14,8 @@ pub struct Program {
     /// The version that's running, such as `0.1.4`.
     pub version: str
     /// A script in the archive that installs the program, such as `scripts/install.sh`, for a program that is more
-    /// than one file. It gets the new program as its only argument. Without one, `update` replaces the file.
+    /// than one file. It gets the new program as its only argument, and the README says what else it has to do. Without
+    /// one, `update` replaces the file.
     pub installer: Option<str> = .None
 }
 
@@ -25,7 +26,7 @@ pub enum Request { Check, Update }
 ///
 /// | | `update` | `update --check` |
 /// | --- | --- | --- |
-/// | 0 | It's the newest version now | It's the newest version |
+/// | 0 | It's the newest version now, or was already | There's no newer version |
 /// | 1 | | There's a newer one |
 /// | 2 | It didn't work | It couldn't find out |
 @derive(Eq, Show)

@@ -15,7 +15,7 @@ Each package has its own version, and a tag such as `update-v0.1.0`. Name it in 
 next to what it may do:
 
 ```blood
-caps: [.Fs, .Process, .Stdio]
+caps: [.Env, .Fs, .Process, .Stdio]
 deps: [
     Dep {
         name: "update"
@@ -29,8 +29,9 @@ Then run `blood pkg lock`. The README of each package has an example.
 
 ## Work on it
 
-You need the version of Blood that [workspace.blood](workspace.blood) names, and Python 3.11 or newer.
-`scripts/check` runs every check, except for the one of the shared rules, which only CI has.
+You need the version of Blood that [workspace.blood](workspace.blood) names. `scripts/check` runs the checks. The one
+of the workflows and scripts only runs on Linux on x86-64. CI also checks the shared rules, and the title and versions
+for a release.
 
 A new package goes into `packages/NAME`, with a README, and gets its own part in [birgus.toml](birgus.toml).
 
