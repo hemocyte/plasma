@@ -17,7 +17,7 @@ caps: [.Fs, .Process, .Stdio]
 deps: [
     Dep {
         name: "update"
-        source: .Git { url: "https://github.com/hemocyte/plasma.git", tag: "update-v0.1.0", path: "packages/update" }
+        source: .Git { url: "https://github.com/hemocyte/plasma.git", tag: "update-v0.2.0", path: "packages/update" }
         caps: [.Fs, .Process]
     }
 ]
