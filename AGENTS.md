@@ -9,7 +9,7 @@ Read [README.md](README.md) first.
 - Projects fetch a package by its tag, and Blood refuses more in a fetched package than here. So also try a change in
   one of them, as [README.md](README.md#try-a-change-in-a-project) explains.
 
-<!-- hemocyte shared rules, version 0.4.0. Change them in hemocyte/.github, not here. -->
+<!-- hemocyte shared rules, version 0.5.0. Change them in hemocyte/.github, not here. -->
 ## Rules for every Hemocyte repository
 
 This repository's own rules win over these and over the `hemocyte-` skills, except that nothing allows you to
