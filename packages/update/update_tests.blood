@@ -39,7 +39,7 @@ priv fn set_up(dir: str) -> System needs { std.sys.Fs } fails { std.sys.IoError,
     write_new("$dir/SHA256SUMS", 420, "${checksum(archive)}  $ARCHIVE\n")?
     std.sys.Fs.create_dir("$dir/bin")?
     write_new("$dir/bin/crab", 493, OLD)?
-    System { curl: "$dir/curl", path: "$dir/bin/crab", platform: "linux-x64" }
+    System { curl: "$dir/curl", tar: "tar", path: "$dir/bin/crab", platform: "linux-x64" }
 }
 
 priv fn overwrite(path: str, text: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -308,8 +308,31 @@ test "an archive without the script" {
         let dir = std.test.TempDir.new()?
         defer std.test.TempDir.close_quiet(move dir)
         let system = set_up(dir.path())?
-        let problem = "crab: Couldn't get the program out of $ARCHIVE. Nothing has changed.\n"
-        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem: problem.clone() }
+        let problem = "crab: $ARCHIVE has no scripts/install.sh, which installs Crab. Nothing has changed.\n"
+        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem }
+        assert nothing_changed(dir.path())?
+    }
+}
+
+test "why unpacking for the script failed" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let real = set_up_installer(dir.path(), NEW, INSTALLER)?
+        let system = System { tar: "${dir.path()}/tar", ..real.clone() }
+        let missing = "crab: An update needs tar, which isn't installed.\n"
+        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem: missing }
+        assert nothing_changed(dir.path())?
+        write_new(system.tar, 493, "#!/bin/sh\necho 'tar: crab: Cannot write: No space left on device' >&2\nexit 2\n")?
+        let broken = "crab: Couldn't get the program out of $ARCHIVE. Nothing has changed.\n"
+        let problem = "${broken}tar: crab: Cannot write: No space left on device\n"
+        assert answer_on(system, crab_with_installer(), .Update) == Answer { status: 2, text: "", problem }
+        assert nothing_changed(dir.path())?
+        // What the real one says isn't the same on every system.
+        overwrite("${dir.path()}/$ARCHIVE", b"not an archive")?
+        overwrite("${dir.path()}/SHA256SUMS", "${checksum(b"not an archive")}  $ARCHIVE\n")?
+        let said = answer_on(real, crab_with_installer(), .Update).problem
+        assert said.starts_with(broken) && said.len > broken.len + 1
         assert nothing_changed(dir.path())?
     }
 }

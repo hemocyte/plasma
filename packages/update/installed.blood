@@ -80,7 +80,7 @@ priv fn replace(installed: Installed, program: [u8]) needs { std.sys.Fs, std.sys
 }
 
 /// Unpacks the release, and runs its own script, which knows where everything goes.
-priv fn install(installed: Installed, program: Program, release: Release, script: str)
+priv fn install(system: System, installed: Installed, program: Program, release: Release, script: str)
     needs { std.sys.Fs, std.sys.Process }
     fails { Problem }
 {
@@ -88,10 +88,18 @@ priv fn install(installed: Installed, program: Program, release: Release, script
     defer installed.clean_up()
     let packed = "${installed.draft}/${release.archive}"
     std.sys.Fs.write(packed, release.packed) catch { why => fail installed.problem(why) }
-    if !runs("tar", ["-xzf", packed, "-C", installed.draft.clone()]) { fail broken(release) }
+    let tar = std.sys.Command { args: ["-xzf", packed, "-C", installed.draft.clone()], ..std.sys.command(system.tar) }
+    let unpacking = std.sys.run_bytes(tar, MAX_TEXT) catch { std.sys.IoError { kind, .. } => fail not_started("tar", kind) }
+    if unpacking.status != .Code(0) {
+        // Such as a full disk, so it isn't always the archive.
+        fail Problem { text: "${broken(release).text}\n${text_of(unpacking.stderr).trim()}" }
+    }
     let folder = "${installed.draft}/${release.folder}"
     let fresh = "$folder/${program.command}"
-    let missing = (try std.sys.Fs.stat(fresh)) is .Err(_) || (try std.sys.Fs.stat("$folder/$script")) is .Err(_)
+    if (try std.sys.Fs.stat("$folder/$script")) is .Err(_) {
+        fail Problem { text: "${release.archive} has no $script, which installs ${program.name}. Nothing has changed." }
+    }
+    let missing = (try std.sys.Fs.stat(fresh)) is .Err(_)
     if missing { fail broken(release) }
     if !starts(fresh) { fail Problem { text: CANNOT_START } }
     // A script that writes more than the limit is killed halfway, so it's high here, and doesn't count the
