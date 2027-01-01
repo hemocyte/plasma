@@ -257,6 +257,63 @@ test "GitHub doesn't answer" {
     }
 }
 
+/// The real `curl` with the user's settings, but for the files next to it instead of those on GitHub.
+priv const REAL_CURL: str = r#"#!/bin/sh
+here=$(dirname "$0")
+for last; do :; done
+case "$last" in */releases/latest) exec cat "$here/latest" ;; esac
+for a; do shift; [ "$a" = "$last" ] || set -- "$@" "$a"; done
+CURL_HOME=$here exec curl "$@" --proto =file "file://$here/${last##*/}"
+"#
+
+test "settings in .curlrc don't change the download" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        std.sys.Fs.remove(system.curl)?
+        write_new(system.curl, 493, REAL_CURL)?
+        write_new("${dir.path()}/.curlrc", 420, b"include\nwrite-out = \"\\n\"\n")?
+        assert answer_on(system, crab(), .Update) == Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
+    }
+}
+
+/// Stalls in the archive as often as the file `stalls` has lines. With `--retry`, the real one gives the whole file
+/// after the part that it already gave.
+priv const STALLING_CURL: str = r#"#!/bin/sh
+here=$(dirname "$0")
+for last; do [ "$option" = --retry ] && retries=$last; option=$last; done
+case "$last" in
+  */releases/latest) cat "$here/latest" ;;
+  *.tar.gz)
+    if [ -s "$here/stalls" ]; then
+      sed 1d "$here/stalls" > "$here/rest"; mv "$here/rest" "$here/stalls"
+      head -c 100 "$here/${last##*/}"
+      echo "curl: (28) Operation too slow" >&2
+      [ "$retries" != 0 ] || exit 28
+    fi
+    cat "$here/${last##*/}" ;;
+  *) cat "$here/${last##*/}" ;;
+esac
+"#
+
+test "a download that stalls" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer std.test.TempDir.close_quiet(move dir)
+        let system = set_up(dir.path())?
+        std.sys.Fs.remove(system.curl)?
+        write_new(system.curl, 493, STALLING_CURL)?
+        write_new("${dir.path()}/stalls", 420, b"1\n2\n3\n")?
+        let problem = "crab: Couldn't get it from GitHub. Nothing has changed.\ncurl: (28) Operation too slow\n"
+        assert answer_on(system, crab(), .Update) == Answer { status: 2, text: "", problem }
+        assert nothing_changed(dir.path())?
+        overwrite("${dir.path()}/stalls", b"1\n2\n")?
+        assert answer_on(system, crab(), .Update) == Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
+        assert std.sys.Fs.read_text(system.path)? == NEW
+    }
+}
+
 test "a folder that isn't the user's" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.new()?
