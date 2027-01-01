@@ -46,7 +46,7 @@ priv fn released_archive(system: System, program: Program, version: str) -> Rele
     let .Some(wanted) = checksum_for(archive, sums) else {
         fail Problem { text: "${program.name} $version has no program for this system (${system.platform}). Nothing has changed." }
     }
-    let packed = fetch(system.curl, ["$from/$archive"], MAX_ARCHIVE)?
+    let packed = fetch_archive(system.curl, "$from/$archive")?
     if checksum(packed) != wanted {
         fail Problem { text: "The checksum of $archive is wrong, so the download isn't what was released. Nothing has changed." }
     }
@@ -89,11 +89,12 @@ priv fn text_of(bytes: [u8]) -> str {
     std.text.from_utf8_lossy(bytes)
 }
 
-/// What `curl` gets. It only uses HTTPS, also after a redirect.
+/// What `curl` gets. It only uses HTTPS, also after a redirect. The settings of the user in `.curlrc` count, such as
+/// a proxy, but not those that add something to the output.
 priv fn fetch(curl: str, arguments: Vec<str>, limit: u64) -> Vec<u8> needs { std.sys.Process } fails { Problem } {
     let args: Vec<str> = [
         "--proto", "=https", "--fail", "--silent", "--show-error", "--location", "--retry", "2",
-        "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "30",
+        "--connect-timeout", "20", "--speed-limit", "1", "--speed-time", "30", "--no-include", "--write-out", "",
     ]
     args.append_cloned(arguments)
     let got = std.sys.run_bytes(std.sys.Command { args, ..std.sys.command(curl) }, limit) catch {
@@ -106,6 +107,16 @@ priv fn fetch(curl: str, arguments: Vec<str>, limit: u64) -> Vec<u8> needs { std
         fail Problem { text: "Couldn't get it from GitHub. Nothing has changed.\n$said" }
     }
     got.stdout
+}
+
+/// This tries again by itself, because after a stall, `--retry` adds the whole file to the part that `curl` already
+/// gave us.
+priv fn fetch_archive(curl: str, address: str) -> Vec<u8> needs { std.sys.Process } fails { Problem } {
+    let arguments: Vec<str> = ["--retry", "0", address.clone()]
+    for _ in 0..2 {
+        if (try fetch(curl, arguments, MAX_ARCHIVE)) is .Ok(packed) { return packed }
+    }
+    fetch(curl, arguments, MAX_ARCHIVE)?
 }
 
 priv fn not_started(kind: std.sys.IoKind) -> Problem {
