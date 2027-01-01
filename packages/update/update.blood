@@ -113,13 +113,21 @@ priv fn platform() -> str needs { std.sys.Process } {
     // Blood only tells packages of the same workspace which processor it is.
     let uname = std.sys.Command { args: ["-m"], ..std.sys.command("uname") }
     let machine = match try std.sys.run_bytes(uname, MAX_TEXT) {
-        .Ok(said) => text_of(said.stdout)
-        .Err(_) => return "unknown"
+        .Ok(said) => text_of(said.stdout).trim()
+        .Err(_) => ""
     }
-    let arm = machine == "aarch64\n" || machine == "arm64\n"
-    match std.os.target() {
-        .Linux => if arm { "linux-arm64" } else { "linux-x64" }
-        .MacOs => if arm { "macos-arm64" } else { "macos-x64" }
+    platform_of(std.os.target(), machine)
+}
+
+priv fn platform_of(system: std.os.Os, machine: str) -> str {
+    let processor = match std.os.machine_arch(machine) {
+        .Some(.X86_64) => "x64"
+        .Some(.Aarch64) => "arm64"
+        .None => "unknown"
+    }
+    match system {
+        .Linux => "linux-$processor"
+        .MacOs => "macos-$processor"
         .Windows => "windows"
         .Wasm => "wasm"
     }
