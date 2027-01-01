@@ -205,6 +205,20 @@ test "the script of the release installs it" {
     }
 }
 
+test "a script that writes a lot" {
+    provide { std.sys.Host } {
+        for stream in ["1", "2"] {
+            let dir = std.test.TempDir.new()?
+            defer std.test.TempDir.close_quiet(move dir)
+            let script = INSTALLER.replace("bin=", "head -c 200000 /dev/zero >&$stream\nbin=")
+            let system = set_up_installer(dir.path(), NEW, script)?
+            let done = Answer { status: 0, text: "Updated Crab from 0.1.4 to 0.2.0.\n", problem: "" }
+            assert answer_on(system, crab_with_installer(), .Update) == done
+            assert std.sys.Fs.read_text("${dir.path()}/bin/readme")? == "hi"
+        }
+    }
+}
+
 /// What `update` says if the program or the script of the release is this one.
 priv fn refusal_to_install(program: str, script: str) -> str
     needs { std.sys.Env, std.sys.Fs, std.sys.Process }

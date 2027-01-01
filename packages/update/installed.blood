@@ -107,9 +107,11 @@ priv fn run_installer(installed: Installed, program: Program, release: Release, 
     let missing = (try std.sys.Fs.stat(fresh)) is .Err(_) || (try std.sys.Fs.stat("$folder/$script")) is .Err(_)
     if missing { fail broken(release) }
     if !starts(fresh) { fail Problem { text: CANNOT_START } }
-    let command = std.sys.Command { args: [fresh], ..std.sys.command("$folder/$script") }
+    // A script that writes more than the limit is killed halfway, so it's high here, and doesn't count the
+    // standard output, which nobody reads.
+    let command = std.sys.Command { args: [fresh], stdout: .Null, ..std.sys.command("$folder/$script") }
     let name = program.name.clone()
-    let got = std.sys.run_bytes(command, MAX_TEXT) catch {
+    let got = std.sys.run_bytes(command, std.sys.MAX_CAPTURE_BYTES) catch {
         _ => fail Problem { text: "Couldn't start the script that installs $name. Nothing has changed." }
     }
     if got.spawn is .Some(_) {
